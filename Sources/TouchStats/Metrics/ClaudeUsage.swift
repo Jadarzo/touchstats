@@ -13,6 +13,12 @@ struct ClaudeUsage {
     var model: String?
     /// True when a turn landed in the last few minutes — drives the status dot.
     var active = false
+
+    /// Share of the plan's rolling limit already used, 0...1, as reported by
+    /// Anthropic rather than priced locally. Nil whenever that number isn't
+    /// available, and the meters fall back to `fiveHourCost` against a budget.
+    var fiveHourLimit: Double?
+    var weekLimit: Double?
 }
 
 /// Claude Code usage tallied from the JSONL transcripts the CLI writes under
@@ -20,9 +26,18 @@ struct ClaudeUsage {
 /// days), so each billable turn is retained as an entry and the windows are
 /// re-summed on every refresh. Files are tailed from the last byte read, so a long
 /// session isn't re-parsed each time.
+///
+/// Spend priced from a transcript is only ever an estimate. Claude Code knows the
+/// real figure — its statusLine payload carries the plan's own limit percentages —
+/// but that payload is pushed to a hook, never exposed for reading. So the true
+/// numbers are used when a statusLine script has mirrored them to `stateFile`, and
+/// the local estimate stands in when it hasn't.
 final class ClaudeUsageSampler {
     private let root = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/projects")
+
+    private let stateFile = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".claude/statusline-state.json")
 
     private var offsets: [String: UInt64] = [:]
     private var entries: [Entry] = []
@@ -62,6 +77,34 @@ final class ClaudeUsageSampler {
 
         prune()
         recompute()
+        readPlanLimits()
+    }
+
+    // MARK: - Plan limits
+
+    /// Overlay the real plan-limit percentages onto the recomputed estimate, when a
+    /// statusLine script has left them behind. Runs after `recompute()`, which
+    /// replaces `usage` wholesale.
+    private func readPlanLimits() {
+        guard let data = try? Data(contentsOf: stateFile),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return }
+
+        usage.fiveHourLimit = Self.limit(object["five_hour"])
+        usage.weekLimit = Self.limit(object["seven_day"])
+    }
+
+    /// A window's used share, or nil once it has rolled over. Staleness is measured
+    /// against `resets_at`, not against how long ago the file was written: the
+    /// percentage doesn't decay while Claude Code is closed, it only stops meaning
+    /// anything once the window it describes has reset.
+    private static func limit(_ raw: Any?) -> Double? {
+        guard let window = raw as? [String: Any],
+              let percentage = window["used_percentage"] as? Double,
+              let resetsAt = window["resets_at"] as? Double,
+              Date().timeIntervalSince1970 < resetsAt
+        else { return nil }
+        return percentage / 100
     }
 
     private func ingest(_ file: URL) {

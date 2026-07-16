@@ -43,7 +43,8 @@ final class StatsRenderer {
 
     private static let claudeNameBlock: CGFloat = 68
 
-    /// Dollar budgets the Claude meters fill against, overridable from the env.
+    /// Dollar budgets the Claude meters fall back to when the plan's own limits
+    /// aren't available, overridable from the env.
     private static let fiveHourBudget = envDouble("TOUCHSTATS_BUDGET_5H", default: 30.0)
     private static let weekBudget = envDouble("TOUCHSTATS_BUDGET_WK", default: 300.0)
 
@@ -121,7 +122,7 @@ final class StatsRenderer {
 
     // MARK: - Claude card
 
-    /// App badge · name · status dot · model pill · 5h/Wk budget meters.
+    /// App badge · name · status dot · model pill · 5h/Wk usage meters.
     private func drawClaudeCard(in frame: NSRect) {
         let usage = snapshot.claude
         var x = frame.minX + 2
@@ -151,14 +152,17 @@ final class StatsRenderer {
 
         x += Self.claudeNameBlock + 10
         let meterWidth = frame.maxX - 2 - x
-        drawMeter("5h", cost: usage.fiveHourCost, budget: Self.fiveHourBudget,
+        drawMeter("5h", fraction: usage.fiveHourLimit ?? Self.spend(usage.fiveHourCost, of: Self.fiveHourBudget),
                   in: NSRect(x: x, y: 15, width: meterWidth, height: 12))
-        drawMeter("Wk", cost: usage.weekCost, budget: Self.weekBudget,
+        drawMeter("Wk", fraction: usage.weekLimit ?? Self.spend(usage.weekCost, of: Self.weekBudget),
                   in: NSRect(x: x, y: 3, width: meterWidth, height: 12))
     }
 
-    private func drawMeter(_ label: String, cost: Double, budget: Double, in frame: NSRect) {
-        let raw = budget > 0 ? cost / budget : 0
+    private static func spend(_ cost: Double, of budget: Double) -> Double {
+        budget > 0 ? cost / budget : 0
+    }
+
+    private func drawMeter(_ label: String, fraction raw: Double, in frame: NSRect) {
         let color = Self.loadColor(raw)
 
         label.draw(

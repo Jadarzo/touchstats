@@ -37,7 +37,8 @@ Environment overrides:
   full strip always shown, instead of the default tap-to-expand Control Strip
   glyph. This covers the frontmost app's Touch Bar controls (that's the trade-off).
 - `TOUCHSTATS_BUDGET_5H`, `TOUCHSTATS_BUDGET_WK` — dollar budgets the Claude card's
-  two meters fill against (defaults `30` and `300`). Percentages are `spend / budget`.
+  two meters fall back to (defaults `30` and `300`). Only used when the real plan
+  limits aren't available; see "Claude usage" below.
 - `TOUCHSTATS_PLACEMENT` — only in app-region mode: `1` (default) takes the app
   region; `0` claims the full bar width including the Control Strip.
 
@@ -102,14 +103,39 @@ Environment overrides:
     layout must match the kernel's exactly — **field order and padding are
     load-bearing, do not reorder**. Tries a list of CPU-temp FourCC keys since
     Intel Macs populate different ones.
-  - `ClaudeUsage.swift`: tallies spend by tailing the JSONL transcripts under
-    `~/.claude/projects`. The card needs **rolling windows**, so each billable turn
-    is kept as an `Entry` (timestamp + cost + tokens + model) and the 5h / 7d sums
-    are recomputed every refresh; entries older than 7 days are pruned. Tracks
-    per-file byte offsets so long sessions aren't re-parsed; dedupes by `requestId`;
-    prices per-model from a substring table (opus/sonnet/haiku), with cache writes
-    at 1.25× input and cache reads at 0.1× input. `displayModel` turns a raw model
-    id into a card label ("Opus 4.8").
+  - `ClaudeUsage.swift`: two sources, see "Claude usage" below. The estimate tails
+    the JSONL transcripts under `~/.claude/projects`. The card needs **rolling
+    windows**, so each billable turn is kept as an `Entry` (timestamp + cost +
+    tokens + model) and the 5h / 7d sums are recomputed every refresh; entries older
+    than 7 days are pruned. Tracks per-file byte offsets so long sessions aren't
+    re-parsed; dedupes by `requestId`; prices per-model from a substring table
+    (opus/sonnet/haiku — anything unlisted prices at $0), with cache writes at 1.25×
+    input and cache reads at 0.1× input. `displayModel` turns a raw model id into a
+    card label ("Opus 4.8").
+
+## Claude usage: two sources, and why
+
+The card's 5h/Wk meters prefer the **plan's own limit percentages** and fall back to
+a **locally priced estimate**. They are different numbers and the meters silently
+switch between them:
+
+- **Plan limits (real).** Claude Code's statusLine payload carries
+  `rate_limits.{five_hour,seven_day}.{used_percentage,resets_at}` — the same figures
+  `/usage` shows. That payload is **pushed to a hook and never exposed for reading**:
+  there is no `claude usage --json`, no state file, no local DB. So a statusLine
+  script has to mirror it out — [claude-code-statusline](https://github.com/Max2535/claude-code-statusline)
+  does, writing `~/.claude/statusline-state.json` atomically from its `export_state()`.
+  `ClaudeUsageSampler.readPlanLimits()` reads that file and overlays `fiveHourLimit` /
+  `weekLimit` onto the estimate. Subscribers only — API-key users get no
+  `rate_limits` at all, and the file is then never written.
+- **Estimate (fallback).** Cost priced from the transcripts against the dollar
+  budgets. Fictional on a subscription: the author's real 5h usage of 30% priced out
+  at $84 against a $30 budget, i.e. a meter pegged red at 285%.
+
+Staleness is judged by **`resets_at`, not by how old the file is** — the percentage
+doesn't decay while Claude Code is closed, it only stops meaning anything once its
+window resets. Each window expires independently. A missing, truncated, or expired
+file just falls back, so the widget still works with no statusLine configured.
 
 To add a system metric: add a field to `Snapshot`, populate it in
 `AppDelegate.tick()`, add a `Cell` to `StatsRenderer.fullCells` and a `case` in

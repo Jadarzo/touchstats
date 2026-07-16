@@ -51,17 +51,49 @@ There's no Dock icon — quit from the `▊` icon in the menu bar.
 Set these in the environment (e.g. `VAR=… open build/TouchStats.app`):
 
 - `TOUCHSTATS_BUDGET_5H` / `TOUCHSTATS_BUDGET_WK` — the dollar budgets the Claude
-  meters fill against. Defaults are `30` and `300`; percentages are `spend ÷ budget`.
+  meters fall back to when your plan's real limits aren't available. Defaults are
+  `30` and `300`; percentages are `spend ÷ budget`. See below.
 - `TOUCHSTATS_CONTROLSTRIP=0` — show the full strip **always**, pinned in the app
   region next to esc, instead of the tap-to-expand Control Strip glyph. This
   covers the frontmost app's own Touch Bar controls.
 
-## Claude Code spend
+## Claude Code usage
 
-The Claude card reads the JSONL transcripts the CLI writes under
-`~/.claude/projects`, sums the cost of each assistant turn inside the rolling 5-hour
-and 7-day windows, and prices per model (Opus / Sonnet / Haiku) including cache-read
-and cache-write pricing. **Nothing leaves your machine.**
+The two meters show, in order of preference:
+
+**1. Your plan's real limits**, read from `~/.claude/statusline-state.json`. The same
+5-hour and 7-day percentages `/usage` shows. Claude Code only ever *pushes* these —
+they arrive in the JSON handed to a
+[statusLine](https://code.claude.com/docs/en/statusline) command and nothing else
+locally exposes them, so a statusLine script has to mirror them out.
+[claude-code-statusline](https://github.com/Max2535/claude-code-statusline) writes
+that file already; install it and the meters just switch over. Rolling your own?
+Write the same shape:
+
+```python
+state = {
+    "updated_at": int(time.time()),
+    "five_hour": {"used_percentage": 30.0, "resets_at": 1784203100},
+    "seven_day": {"used_percentage": 9.0,  "resets_at": 1784458700},
+}
+dst = pathlib.Path.home() / ".claude" / "statusline-state.json"
+tmp = dst.with_suffix(f".{os.getpid()}.tmp")
+tmp.write_text(json.dumps(state))
+os.replace(tmp, dst)   # atomic — the widget never reads a half-written file
+```
+
+A window's number is trusted until its own `resets_at` passes, so closing Claude Code
+doesn't make the meters lie — usage doesn't decay while nothing is running.
+`rate_limits` is Claude.ai subscribers only; API-key users never get it.
+
+**2. A local estimate**, when there's no such file (or a window has reset). The card
+tails the JSONL transcripts under `~/.claude/projects`, sums each assistant turn
+inside the rolling windows, and prices per model (Opus / Sonnet / Haiku, including
+cache reads and writes) against the dollar budgets above. Treat it as a rough gauge:
+it's guesswork from a hardcoded price table, it reads $0 for any model it doesn't
+know, and on a subscription it measures money you aren't actually spending.
+
+**Nothing leaves your machine** either way.
 
 ## How it works
 
