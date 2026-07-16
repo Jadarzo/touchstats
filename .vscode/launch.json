@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:touchstats}",
+            "name": "Debug TouchStats",
+            "target": "TouchStats",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug TouchStats"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:touchstats}",
+            "name": "Release TouchStats",
+            "target": "TouchStats",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release TouchStats"
+        }
+    ]
+}
