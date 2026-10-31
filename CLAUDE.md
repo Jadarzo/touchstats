@@ -51,9 +51,7 @@ Environment overrides:
   the Touch Bar system tray silently ignores unbundled binaries. `Scripts/bundle.sh`
   assembles it from the binary + `Resources/Info.plist`.
 - **The bundle must stay unsigned.** An ad-hoc `codesign --sign -` makes the
-  system tray reject the item. Verified by bisection. The comment in the body of
-  `bundle.sh` explains it; its header comment still says "code-signed", which is
-  stale. Trust the body.
+  system tray reject the item. Verified by bisection; comments in `bundle.sh` say so.
 - **Launch `.regular`, then demote to `.accessory`.** An app that registers its
   tray item while `.accessory` gets the item dropped. `main.swift` sets `.regular`;
   `AppDelegate.hideDockIconIfItemSurvives()` flips to `.accessory` ~1s later. There

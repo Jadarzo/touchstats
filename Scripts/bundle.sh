@@ -1,7 +1,7 @@
 #!/bin/bash
 # Assembles the SPM executable into a proper .app bundle. The Touch Bar system
-# tray only accepts items from a real bundled, code-signed app — a bare binary
-# from .build/ is silently ignored.
+# tray only accepts items from a real .app bundle — a bare binary from .build/
+# is silently ignored. The bundle must also stay unsigned (see below).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
