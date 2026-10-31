@@ -29,7 +29,10 @@ make stop    # pkill -x TouchStats
 make clean   # rm -rf .build build
 ```
 
-There are no tests.
+There are no tests, linter, or logging. Verifying a change means `make run` on
+Touch Bar hardware and looking at the bar. The `.vscode/launch.json` Debug/Release
+configs launch the **bare binary**, so the tray item never appears (see "hard
+constraints"). They're useful only for stepping through sampler code.
 
 Environment overrides:
 
@@ -48,7 +51,9 @@ Environment overrides:
   the Touch Bar system tray silently ignores unbundled binaries. `Scripts/bundle.sh`
   assembles it from the binary + `Resources/Info.plist`.
 - **The bundle must stay unsigned.** An ad-hoc `codesign --sign -` makes the
-  system tray reject the item. Verified by bisection; comments in `bundle.sh` say so.
+  system tray reject the item. Verified by bisection. The comment in the body of
+  `bundle.sh` explains it; its header comment still says "code-signed", which is
+  stale. Trust the body.
 - **Launch `.regular`, then demote to `.accessory`.** An app that registers its
   tray item while `.accessory` gets the item dropped. `main.swift` sets `.regular`;
   `AppDelegate.hideDockIconIfItemSurvives()` flips to `.accessory` ~1s later. There
@@ -136,6 +141,13 @@ Staleness is judged by **`resets_at`, not by how old the file is** — the perce
 doesn't decay while Claude Code is closed, it only stops meaning anything once its
 window resets. Each window expires independently. A missing, truncated, or expired
 file just falls back, so the widget still works with no statusLine configured.
+
+The file's contract (what `readPlanLimits()` parses):
+`{"five_hour": {"used_percentage": 30.0, "resets_at": <epoch s>}, "seven_day": {...}}`.
+The keys sit at the top level, not under `rate_limits`. `used_percentage` is 0–100
+and is divided by 100 into the meter's fraction. Both fields must be JSON numbers,
+because the code casts them as `Double`. The writer also emits `updated_at`, which
+is ignored. If you change this shape, change the statusline project too.
 
 To add a system metric: add a field to `Snapshot`, populate it in
 `AppDelegate.tick()`, add a `Cell` to `StatsRenderer.fullCells` and a `case` in
