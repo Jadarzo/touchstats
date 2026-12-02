@@ -37,7 +37,7 @@ final class StatsRenderer {
         Cell(metric: 0, caption: "CPU", width: 60),
         Cell(metric: 1, caption: "RAM", width: 60),
         Cell(metric: 2, caption: nil, width: 92),
-        Cell(metric: 3, caption: "TMP", width: 104),
+        Cell(metric: 3, caption: "TMP · FAN", width: 104),
         Cell(metric: 4, caption: nil, width: 202),
     ]
 
@@ -316,11 +316,12 @@ final class StatsRenderer {
         return "0"
     }
 
+    /// "44° 2400 rpm", or "44° fan off" while the fan is stopped. The fan is shown
+    /// even when no temperature sensor reads.
     private func thermal() -> String {
-        guard let temperature = snapshot.temperature else { return "—" }
-        let degrees = "\(Int(temperature.rounded()))°"
+        let degrees = snapshot.temperature.map { "\(Int($0.rounded()))°" } ?? "—"
         guard let rpm = snapshot.fanRPM else { return degrees }
-        return rpm < 1 ? "\(degrees) off" : "\(degrees) \(Int(rpm))"
+        return rpm < 1 ? "\(degrees) fan off" : "\(degrees) \(Int(rpm.rounded())) rpm"
     }
 
     // MARK: - Colors

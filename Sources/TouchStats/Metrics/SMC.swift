@@ -8,11 +8,17 @@ final class SMC {
 
     // Selectors understood by AppleSMCUserClient.
     private static let readKey: UInt32 = 5
+    private static let getKeyFromIndex: UInt32 = 8
     private static let getKeyInfo: UInt32 = 9
 
     /// CPU temperature, in preference order — the first key that reads wins.
     /// Intel Macs vary in which of these the SMC actually populates.
     private static let cpuTempKeys = ["TC0P", "TC0D", "TC0E", "TCXC", "TC0F"]
+
+    /// Apple Silicon has none of the Intel keys; it exposes one sensor per CPU core
+    /// cluster instead (`Tp…` performance, `Te…` efficiency). Found once by walking
+    /// the SMC key table, since the exact names differ between chips.
+    private lazy var appleSiliconCPUKeys: [String] = discoverAppleSiliconCPUKeys()
 
     init?() {
         let service = IOServiceGetMatchingService(
@@ -30,12 +36,31 @@ final class SMC {
         if connection != 0 { IOServiceClose(connection) }
     }
 
-    /// Highest-reading CPU sensor, in °C. nil when no key responds.
+    /// CPU temperature, in °C. Intel: the first key that reads. Apple Silicon: the
+    /// average of the per-cluster core sensors. nil when no key responds.
     func cpuTemperature() -> Double? {
         for key in Self.cpuTempKeys {
             if let value = read(key), value > 0, value < 125 { return value }
         }
-        return nil
+        let readings = appleSiliconCPUKeys
+            .compactMap { read($0) }
+            .filter { $0 > 0 && $0 < 125 }
+        guard !readings.isEmpty else { return nil }
+        return readings.reduce(0, +) / Double(readings.count)
+    }
+
+    private func discoverAppleSiliconCPUKeys() -> [String] {
+        guard let count = read("#KEY"), count > 0 else { return [] }
+        var keys: [String] = []
+        for index in 0..<UInt32(count) {
+            var request = SMCParamStruct()
+            request.data8 = UInt8(Self.getKeyFromIndex)
+            request.data32 = index
+            guard let response = call(request) else { continue }
+            let key = String(fourCC: response.key)
+            if key.hasPrefix("Tp") || key.hasPrefix("Te") { keys.append(key) }
+        }
+        return keys
     }
 
     /// Fan speeds in RPM, one entry per fan.
